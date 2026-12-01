@@ -140,6 +140,9 @@ for(const [game,route] of gameRoute){
   cap=cap.replace(streamFps,'s=i.canvas.captureStream(r.iosFps||60)');
   cap=cap.replace(frameTick,'b=E,(!r.iosFps||g===0||Math.floor((E+.002)*r.iosFps)>Math.floor((w+.002)*r.iosFps)||E>=e.duration)&&(g++,w=E,i.draw(E),r.onProgress?.(Math.min(1,E/e.duration)))');
   cap=cap.replace(resultFps,'targetFps:r.iosFps||60,verified:!1,video:{actualFps:g/e.duration,width:i.width');
+  const nativeStart='i.draw(0),l.start(250);';
+  if(cap.split(nativeStart).length!==2)throw Error(game+': MediaRecorder start changed');
+  cap=cap.replace(nativeStart,'i.draw(0),l.start(250);r.onQuality?.({stage:"rendering",engine:"MediaRecorder fallback",width:i.width,height:i.height,fps:r.iosFps||60,bitrate:l.videoBitsPerSecond||o,format:l.mimeType.startsWith("video/mp4")?"MP4":"WebM",variable:true,upscaled:i.upscaled});');
   // MediaRecorder WebM often has no Duration element, so video editors and
   // FFprobe cannot determine the clip's full length. Finalize the container
   // metadata without re-encoding or copying a multi-hundred-MB video into JS.
@@ -165,8 +168,8 @@ for(const [game,route] of gameRoute){
    const controllerOptions='onRestart:d,onRetry:l}={}){';
    const forwardOptions='const p={signal:f.signal,onProgress:n,watermark:i,adaptive:o,preferSmall:a,onRestart:d,onRetry:l};';
    if(cap.split(controllerOptions).length!==2||cap.split(forwardOptions).length!==2)throw Error(game+': captured export quality options changed');
-   cap=cap.replace(controllerOptions,'onRestart:d,onRetry:l,width:__vidirexaWidth,height:__vidirexaHeight}={}){');
-   cap=cap.replace(forwardOptions,'const p={signal:f.signal,onProgress:n,watermark:i,adaptive:o,preferSmall:a,onRestart:d,onRetry:l,width:__vidirexaWidth,height:__vidirexaHeight};');
+   cap=cap.replace(controllerOptions,'onRestart:d,onRetry:l,width:__vidirexaWidth,height:__vidirexaHeight,onQuality:__vidirexaQualityCallback}={}){');
+   cap=cap.replace(forwardOptions,'const p={signal:f.signal,onProgress:n,watermark:i,adaptive:o,preferSmall:a,onRestart:d,onRetry:l,width:__vidirexaWidth,height:__vidirexaHeight,onQuality:__vidirexaQualityCallback};');
   // WebCodecs first on every platform; native capture only after exact-time quality retries.
   cap += '\n' + [
     "async function recordLocalInstagramVideo(adapter,audio,options={}){",
@@ -177,12 +180,12 @@ for(const [game,route] of gameRoute){
     "    const mobile=module.mobileDevice(),ios=module.appleMobile();",
     "    const webmMime=[\"video/webm;codecs=vp8,opus\",\"video/webm;codecs=vp9,opus\",\"video/webm\"].find(type=>globalThis.MediaRecorder?.isTypeSupported(type));",
     "    const nativeMp4=[\"video/mp4;codecs=avc1.4D4028,mp4a.40.2\",\"video/mp4;codecs=avc1,mp4a.40.2\",\"video/mp4\"].find(type=>globalThis.MediaRecorder?.isTypeSupported(type));",
-    "    let encodingError;",
+    "    let encodingError;options.onQuality?.({stage:\"checking\",engine:\"WebCodecs\"});",
     "    try{const result=await module.recordAdaptiveMp4(adapter,audio,options);result.midiSync=sync;return result}",
     "    catch(error){if(error?.name===\"AbortError\"||document.visibilityState===\"hidden\"||/restore the preview size/i.test(error.message))throw error;encodingError=error;console.warn(\"WebCodecs unavailable; trying native capture\",error)}",
     "    const mime=ios?(nativeMp4||webmMime):(webmMime||nativeMp4);",
     "    if(!mime||typeof adapter.canvas.captureStream!==\"function\")throw encodingError;",
-    "    aborted(options.signal);adapter.reset();options.onProgress?.(0);",
+    "    aborted(options.signal);adapter.reset();options.onProgress?.(0);options.onQuality?.({stage:\"fallback\",engine:\"MediaRecorder fallback\"});",
     "    const raw=await recordCanvas(adapter,audio,mobile?{...options,width:720,height:1280,iosFps:30,preferredMime:mime}:{...options,preferredMime:mime});",
     "    raw.duration=adapter.duration;raw.midiSync=sync;raw.instagramCompatible=false;",
     "    if(mobile){raw.instagramWarning=\"Compatibility recording · \"+raw.extension.toUpperCase()+\" · 720p · \"+raw.video.actualFps.toFixed(1)+\" drawn FPS. High-quality WebCodecs unavailable; Instagram compatibility not independently verified.\";return raw}",
@@ -273,6 +276,22 @@ for(const [game,route] of gameRoute){
   const localDisplay='L(`Local video ready · ${R.mime}. Frame rate has not been independently verified.`)';
   if(!studio.includes(localDisplay))throw Error(game+': local recording status changed');
   studio=studio.replace(localDisplay,'L(R.instagramCompatible?`Instagram-ready MP4 · ${R.video?.width??"?"}×${R.video?.height??"?"} · ${R.targetFps??"?"} FPS · H.264/AAC · ${R.verifiedDuration?.toFixed(1)??R.duration.toFixed(1)} seconds.${R.midiSync?.status==="verified"?` MIDI audio checked (${R.midiSync.audibleOnsets}/${R.midiSync.notesChecked} note onsets).`:R.midiSync?.status==="check-audio"?" Check MIDI track volume and timing.":""} Upload this .mp4 file to Instagram.`:R.instagramWarning||`Local video ready · ${R.mime}. Instagram may not support this format.`)');
+  // Display actual selected rendering quality beside the progress and record button.
+  const qualityMarkup="<progress id=\"progress\" max=\"1\" value=\"0\" hidden></progress>";
+  const qualityState='function L(e,i=!1){';
+  const qualityControls='a.append(c),ct&&(a.append(ct),ct=null),pn();';
+  const qualityProgress='onProgress:g=>{na(g),';
+  const qualityComplete='}});if(o&&rememberRenderRatio';
+  const qualityReset='function Nn(){ze&&URL.revokeObjectURL(ze)';
+  const qualityFailure='L(u.name==="AbortError"?"Recording cancelled.":u.message,u.name!=="AbortError"),';
+  for(const anchor of [qualityMarkup,qualityState,qualityControls,qualityProgress,qualityComplete,qualityReset,qualityFailure])if(studio.split(anchor).length!==2)throw Error(game+': render quality UI anchor changed');
+  studio=studio.replace(qualityMarkup,qualityMarkup+'<p id="render-quality" class="v-render-quality" role="status" aria-live="polite" hidden></p>');
+  studio=studio.replace(qualityState,"let __vidirexaQualityState=null;function __vidirexaQualityText(info){if(!info)return \"\";const stage=({checking:info.retry?\"Checking lower quality\":\"Checking encoder\",preparing:\"Preparing rendering\",audio:\"Encoding audio\",rendering:\"Rendering video\",finalizing:\"Finalizing video\",fallback:\"Switching to compatibility recording\",converting:\"Converting video\",complete:\"Rendered video\",stopped:\"Rendering stopped\"})[info.stage]||\"Rendering\";const parts=[stage];if(info.engine)parts.push(info.engine);if(info.width&&info.height)parts.push(info.width+\" × \"+info.height+\" (\"+info.width+\"p)\");if(info.fps)parts.push(info.fps+\" FPS\"+(info.variable?\" target\":\"\"));if(Number.isFinite(info.actualFps))parts.push(info.actualFps.toFixed(1)+\" drawn FPS\");if(info.bitrate>0)parts.push((info.bitrate/1e6).toFixed(1)+\" Mbps target\");else if(info.rateMode)parts.push(info.rateMode);if(info.format)parts.push(info.format);if(info.upscaled)parts.push(\"Upscaled canvas\");return parts.join(\" · \")}function __vidirexaUpdateQuality(info){__vidirexaQualityState=info;const label=__vidirexaQualityText(info);for(const id of [\"render-quality\",\"render-quality-controls\"]){const node=w(id);if(node){node.hidden=!label;node.textContent=label}}}"+qualityState);
+  studio=studio.replace(qualityControls,'a.append(c);const __qualityControl=d("p",__vidirexaQualityText(__vidirexaQualityState),"v-render-quality");__qualityControl.id="render-quality-controls";__qualityControl.hidden=!__vidirexaQualityState;a.append(__qualityControl),ct&&(a.append(ct),ct=null),pn();');
+  studio=studio.replace(qualityProgress,'onQuality:__vidirexaUpdateQuality,'+qualityProgress);
+  studio=studio.replace(qualityComplete,'}});if(!r&&R.blob){__vidirexaUpdateQuality({stage:"complete",engine:R.video?.encoder,width:R.video?.width,height:R.video?.height,fps:R.targetFps,bitrate:R.video?.bitrate,rateMode:R.video?.rateMode,actualFps:R.video?.actualFps,format:R.extension?.toUpperCase(),variable:!R.verified,upscaled:R.video?.upscaled})}if(o&&rememberRenderRatio');
+  studio=studio.replace(qualityReset,'function Nn(){__vidirexaUpdateQuality(null);ze&&URL.revokeObjectURL(ze)');
+  studio=studio.replace(qualityFailure,'__vidirexaUpdateQuality({stage:"stopped"}),'+qualityFailure);
   // When playing a saved recording on iOS, stop the live canvas and its
   // sound; playing both at once competes for Safari's rendering resources.
   const playbackAnchor=',w("play").onclick=async()=>{if(Fe=!1,';
