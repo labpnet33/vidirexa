@@ -167,57 +167,32 @@ for(const [game,route] of gameRoute){
    if(cap.split(controllerOptions).length!==2||cap.split(forwardOptions).length!==2)throw Error(game+': captured export quality options changed');
    cap=cap.replace(controllerOptions,'onRestart:d,onRetry:l,width:__vidirexaWidth,height:__vidirexaHeight}={}){');
    cap=cap.replace(forwardOptions,'const p={signal:f.signal,onProgress:n,watermark:i,adaptive:o,preferSmall:a,onRestart:d,onRetry:l,width:__vidirexaWidth,height:__vidirexaHeight};');
-  // Android WebCodecs H.264 can claim support and then fail during encoder.flush().
-  // Prefer a native MediaRecorder WebM capture on Android instead of losing the recording.
-  // Keep the existing verified H.264/AAC MP4 path unchanged on desktop.
+  // WebCodecs first on every platform; native capture only after exact-time quality retries.
   cap += '\n' + [
-    'async function recordLocalInstagramVideo(adapter,audio,options){',
-    '  window.__vidirexaIsExporting=true;',
-    '  try{',
-    '    const sync=(await import("./midi-audio-sync.mjs")).inspectMidiAudioSync(adapter,audio);',
-    '    const android=/Android/i.test(navigator.userAgent);',
-    '    const webmMime=["video/webm;codecs=vp8,opus","video/webm;codecs=vp9,opus","video/webm"].find(type=>globalThis.MediaRecorder?.isTypeSupported(type));',
-    '    // Native browser capture avoids Android VideoEncoder.flush() failures.',
-    '    if(android&&webmMime){',
-    '      const raw=await recordCanvas(adapter,audio,{...options,preferredMime:webmMime,width:720,height:1280});',
-    '      raw.midiSync=sync;',
-    '      raw.instagramCompatible=false;',
-    '      raw.instagramWarning="Android safe export: saved a local WebM video because MP4 encoding may fail on this device. Convert to H.264/AAC MP4 before uploading to Instagram.";',
-    '      return raw;',
-    '    }',
-    '    const module=await import("./instagram-mp4.mjs");',
-    '    const ios=module.appleMobile();',
-    '    const nativeMp4=ios&&["video/mp4;codecs=avc1.4D4028,mp4a.40.2","video/mp4;codecs=avc1,mp4a.40.2","video/mp4"].find(type=>globalThis.MediaRecorder?.isTypeSupported(type));',
-    '    // Match Android native native 720p capture path on Apple mobile; prefer Safari H.264 MP4.',
-    '    if(ios){',
-    '      const mobileOptions={...options,width:720,height:1280,iosFps:30,preferredMime:nativeMp4||webmMime||undefined};',
-    '      if(typeof adapter.canvas.captureStream==="function"&&globalThis.MediaRecorder&&(nativeMp4||webmMime)){',
-    '        try{const raw=await recordCanvas(adapter,audio,mobileOptions);if(raw.video?.actualFps>=24){raw.duration=adapter.duration;raw.midiSync=sync;raw.instagramCompatible=false;raw.instagramWarning="iOS native "+raw.extension.toUpperCase()+" · 720p · "+raw.video.actualFps.toFixed(1)+" FPS. Instagram compatibility not independently verified.";return raw}console.warn("iOS native capture below 24 FPS; retrying exact-time export",raw.video?.actualFps)}',
-    '        catch(error){if(error?.name==="AbortError")throw error;console.warn("iOS native capture failed; retrying exact-time export",error)}',
-    '      }',
-    '      const result=await module.recordInstagramMp4(adapter,audio,{...options,width:720,height:1280});result.midiSync=sync;return result;',
-    '    }',
-    '    const support=await module.instagramMp4Support(options);',
-    '    if(support.supported){',
-    '      try{const result=await module.recordInstagramMp4(adapter,audio,options);result.midiSync=sync;return result}',
-    '      catch(error){if(error?.name==="AbortError")throw error;if(!webmMime&&!nativeMp4)throw error;console.warn("MP4 encoder failed; retrying native MediaRecorder",error)}',
-    '    }',
-    '    const raw=await recordCanvas(adapter,audio,webmMime?{...options,preferredMime:webmMime}:options);',
-    '    raw.midiSync=sync;',
-    '    if(android){raw.instagramCompatible=false;raw.instagramWarning="Android local recording saved; convert WebM to H.264/AAC MP4 for Instagram.";return raw}',
-    '    try{',
-    '      const converter=await import("./instagram-wasm-converter.mjs");',
-    '      const mp4=await converter.convertWebmToInstagramMp4(raw,{...options,duration:adapter.duration});',
-    '      mp4.midiSync=sync;return mp4;',
-    '    }catch(error){',
-    '      if(error?.name==="AbortError")throw error;',
-    '      raw.instagramCompatible=false;',
-    '      raw.instagramWarning="MP4 conversion unavailable: "+String(error?.message||error).slice(0,190)+". Convert the saved WebM to H.264/AAC MP4 before uploading to Instagram.";',
-    '      return raw;',
-    '    }',
-    '  }finally{window.__vidirexaIsExporting=false}',
-    '}'
-  ].join('\n')+'\n';
+    "async function recordLocalInstagramVideo(adapter,audio,options={}){",
+    "  window.__vidirexaIsExporting=true;",
+    "  try{",
+    "    const sync=(await import(\"./midi-audio-sync.mjs\")).inspectMidiAudioSync(adapter,audio);",
+    "    const module=await import(\"./instagram-mp4.mjs\");",
+    "    const mobile=module.mobileDevice(),ios=module.appleMobile();",
+    "    const webmMime=[\"video/webm;codecs=vp8,opus\",\"video/webm;codecs=vp9,opus\",\"video/webm\"].find(type=>globalThis.MediaRecorder?.isTypeSupported(type));",
+    "    const nativeMp4=[\"video/mp4;codecs=avc1.4D4028,mp4a.40.2\",\"video/mp4;codecs=avc1,mp4a.40.2\",\"video/mp4\"].find(type=>globalThis.MediaRecorder?.isTypeSupported(type));",
+    "    let encodingError;",
+    "    try{const result=await module.recordAdaptiveMp4(adapter,audio,options);result.midiSync=sync;return result}",
+    "    catch(error){if(error?.name===\"AbortError\"||document.visibilityState===\"hidden\"||/restore the preview size/i.test(error.message))throw error;encodingError=error;console.warn(\"WebCodecs unavailable; trying native capture\",error)}",
+    "    const mime=ios?(nativeMp4||webmMime):(webmMime||nativeMp4);",
+    "    if(!mime||typeof adapter.canvas.captureStream!==\"function\")throw encodingError;",
+    "    aborted(options.signal);adapter.reset();options.onProgress?.(0);",
+    "    const raw=await recordCanvas(adapter,audio,mobile?{...options,width:720,height:1280,iosFps:30,preferredMime:mime}:{...options,preferredMime:mime});",
+    "    raw.duration=adapter.duration;raw.midiSync=sync;raw.instagramCompatible=false;",
+    "    if(mobile){raw.instagramWarning=\"Compatibility recording · \"+raw.extension.toUpperCase()+\" · 720p · \"+raw.video.actualFps.toFixed(1)+\" drawn FPS. High-quality WebCodecs unavailable; Instagram compatibility not independently verified.\";return raw}",
+    "    try{",
+    "      const converter=await import(\"./instagram-wasm-converter.mjs\");",
+    "      const mp4=await converter.convertWebmToInstagramMp4(raw,{...options,duration:adapter.duration});mp4.midiSync=sync;return mp4;",
+    "    }catch(error){if(error?.name===\"AbortError\")throw error;raw.instagramWarning=\"Compatibility recording saved. Convert to H.264/AAC MP4 before Instagram upload.\";return raw}",
+    "  }finally{window.__vidirexaIsExporting=false}",
+    "}"
+].join('\n')+'\n';
   fs.copyFileSync(path.join(root,'scripts/instagram-mp4.mjs'),path.join(target,'shared/instagram-mp4.mjs'));
   fs.copyFileSync(path.join(root,'scripts/instagram-wasm-converter.mjs'),path.join(target,'shared/instagram-wasm-converter.mjs'));
    fs.copyFileSync(path.join(root,'scripts/mp4-duration-validation.mjs'),path.join(target,'shared/mp4-duration-validation.mjs'));
@@ -230,6 +205,8 @@ for(const [game,route] of gameRoute){
   fs.copyFileSync(path.join(root,'scripts/vendor/mp4-muxer-5.2.2.min.mjs'),path.join(target,'shared/mp4-muxer-5.2.2.min.mjs'));
   row.instagramMp4Export=true;
   fs.writeFileSync(capFile,cap);
+  const capSyntax=require('node:child_process').spawnSync(process.execPath,['--check',capFile],{encoding:'utf8'});
+  if(capSyntax.status!==0)throw Error(game+': generated capture syntax: '+(capSyntax.stderr||capSyntax.error||'unknown error'));
   const studioFile=path.join(target,'shared/studio.mjs');
   let studio=fs.readFileSync(studioFile,'utf8');
   const tiles='function _r(){if(!fn.childNodes.length)for(let e=0;e<28;e++)fn.append(d("span","PREVIEW ONLY","v-wm-tile"))}';
@@ -295,7 +272,7 @@ for(const [game,route] of gameRoute){
   // Display a reliable Instagram compatibility status in the existing result area.
   const localDisplay='L(`Local video ready · ${R.mime}. Frame rate has not been independently verified.`)';
   if(!studio.includes(localDisplay))throw Error(game+': local recording status changed');
-  studio=studio.replace(localDisplay,'L(R.instagramCompatible?`Instagram-ready MP4 · H.264 video, AAC audio · ${R.verifiedDuration?.toFixed(1)??R.duration.toFixed(1)} seconds.${R.midiSync?.status==="verified"?` MIDI audio checked (${R.midiSync.audibleOnsets}/${R.midiSync.notesChecked} note onsets).`:R.midiSync?.status==="check-audio"?" Check MIDI track volume and timing.":""} Upload this .mp4 file to Instagram.`:R.instagramWarning||`Local video ready · ${R.mime}. Instagram may not support this format.`)');
+  studio=studio.replace(localDisplay,'L(R.instagramCompatible?`Instagram-ready MP4 · ${R.video?.width??"?"}×${R.video?.height??"?"} · ${R.targetFps??"?"} FPS · H.264/AAC · ${R.verifiedDuration?.toFixed(1)??R.duration.toFixed(1)} seconds.${R.midiSync?.status==="verified"?` MIDI audio checked (${R.midiSync.audibleOnsets}/${R.midiSync.notesChecked} note onsets).`:R.midiSync?.status==="check-audio"?" Check MIDI track volume and timing.":""} Upload this .mp4 file to Instagram.`:R.instagramWarning||`Local video ready · ${R.mime}. Instagram may not support this format.`)');
   // When playing a saved recording on iOS, stop the live canvas and its
   // sound; playing both at once competes for Safari's rendering resources.
   const playbackAnchor=',w("play").onclick=async()=>{if(Fe=!1,';
