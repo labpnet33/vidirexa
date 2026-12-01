@@ -38,6 +38,14 @@ async function main(){
  assert.equal(measurement.status,'verified');
  assert.equal(measurement.audibleOnsets,3);
  assert.equal(midi.inspectMidiAudioSync({...adapter,config:{song:'library'}},audio),null);
+ // Test platform-specific encoder configuration without needing a real codec.
+ const mp4Source=fs.readFileSync('scripts/instagram-mp4.mjs','utf8');
+ const platformSource=mp4Source.slice(mp4Source.indexOf('export function appleMobile'),mp4Source.indexOf('const AUDIO_RATE='));
+ const platform=await import('data:text/javascript;base64,'+Buffer.from(platformSource).toString('base64'));
+ assert.equal(platform.exportFps({userAgent:'iPhone',platform:'iPhone'}),30);
+ assert.equal(platform.exportFps({userAgent:'Macintosh',platform:'MacIntel',maxTouchPoints:5}),30);
+ assert.equal(platform.exportFps({userAgent:'Android',platform:'Linux',maxTouchPoints:5}),60);
+ assert.equal(platform.exportFps({userAgent:'Windows',platform:'Win32',maxTouchPoints:0}),60);
  const report=JSON.parse(fs.readFileSync(path.join(root,'captured-game-audit.json'),'utf8'));
  const games=report.results.filter(x=>x.status==='bundled');
  assert(games.length>=60,'Existing game studios missing after build');

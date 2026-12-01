@@ -6,7 +6,12 @@ import {Muxer,ArrayBufferTarget} from './mp4-muxer-5.2.2.min.mjs';
 import {verifyInstagramMp4} from './mp4-duration-validation.mjs';
 import {outputSurface,aborted,validateAdapter,validateAudio} from './capture.mjs';
 
-const FPS=60;
+// iPhone/iPad export uses deterministic 30 FPS, not a slowed 60 FPS timeline.
+export function appleMobile(nav=globalThis.navigator){
+ return /iPhone|iPad|iPod/i.test(nav?.userAgent||'') ||
+  (/Mac/i.test(nav?.platform||'') && Number(nav?.maxTouchPoints)>1);
+}
+export function exportFps(nav=globalThis.navigator){return appleMobile(nav)?30:60;}
 const AUDIO_RATE=48000;
 const AUDIO_CHUNK=1024;
 const AUDIO_BITRATE=128000;
@@ -30,13 +35,16 @@ export async function instagramMp4Support(options={}){
   }
  }catch(error){return {supported:false,reason:'AAC encoding is not available: '+String(error.message||error)}}
  // Honor the selected 720p output instead of silently upscaling it.
+ const ios=appleMobile(),fps=exportFps();
  const sizes=Number(options.width)>0&&Number(options.width)<900?[...SIZES].reverse():SIZES;
+ const profiles=ios?['avc1.4D4028','avc1.42E028','avc1.640028']:PROFILES;
+ const accelerations=ios?['prefer-hardware','no-preference']:['prefer-hardware','no-preference','prefer-software'];
  for(const size of sizes){
-  for(const codec of PROFILES){
-   for(const acceleration of ['prefer-hardware','no-preference','prefer-software']){
+  for(const codec of profiles){
+   for(const acceleration of accelerations){
     const video={
      codec,width:size.width,height:size.height,
-     bitrate:size.bitrate,framerate:FPS,
+     bitrate:ios?Math.round(size.bitrate*.6):size.bitrate,framerate:fps,
      hardwareAcceleration:acceleration,
      latencyMode:'quality',
      avc:{format:'avc'}
@@ -82,6 +90,7 @@ export async function recordInstagramMp4(adapter,sound,opts={}){
   throw error;
  }
  const {video,audio}=capability;
+ const FPS=video.framerate,ios=appleMobile();
  const surface=await outputSurface(adapter,{
   ...opts,width:video.width,height:video.height
  });
@@ -156,8 +165,8 @@ export async function recordInstagramMp4(adapter,sound,opts={}){
    });
    try{vid.encode(image,{keyFrame:frame%(FPS*2)===0})}
    finally{image.close()}
-   if(vid.encodeQueueSize>8)await vid.flush();
-   if(frame%30===0){
+   if(vid.encodeQueueSize>(ios?3:8))await vid.flush();
+   if(frame%(ios?5:30)===0){
     opts.onProgress?.(frame/frameCount);
     await sleep();
    }
