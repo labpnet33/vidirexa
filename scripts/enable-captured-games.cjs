@@ -291,10 +291,18 @@ for(const [game,route] of gameRoute){
   studio=studio.replace(localDisplay,'L(R.instagramCompatible?`Instagram-ready MP4 · H.264 video, AAC audio · ${R.verifiedDuration?.toFixed(1)??R.duration.toFixed(1)} seconds.${R.midiSync?.status==="verified"?` MIDI audio checked (${R.midiSync.audibleOnsets}/${R.midiSync.notesChecked} note onsets).`:R.midiSync?.status==="check-audio"?" Check MIDI track volume and timing.":""} Upload this .mp4 file to Instagram.`:R.instagramWarning||`Local video ready · ${R.mime}. Instagram may not support this format.`)');
   // When playing a saved recording on iOS, stop the live canvas and its
   // sound; playing both at once competes for Safari's rendering resources.
-  const playbackAnchor='w("play").onclick=async()=>{if(Fe=!1,';
+  const playbackAnchor=',w("play").onclick=async()=>{if(Fe=!1,';
   if(studio.split(playbackAnchor).length!==2)throw Error(game+': playback control changed');
-  studio=studio.replace(playbackAnchor,'if(/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Mac/i.test(navigator.platform)&&navigator.maxTouchPoints>1)){w("playback").preload="metadata";w("playback").addEventListener("play",()=>{Fe=!1;ae();lt(!1)});w("play").addEventListener("click",()=>w("playback").pause())}'+playbackAnchor);
+  studio=studio.replace(playbackAnchor,';const __vidirexaIOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Mac/i.test(navigator.platform)&&navigator.maxTouchPoints>1);let __vidirexaLastPaint=-Infinity;if(__vidirexaIOS){w("playback").preload="metadata";w("playback").addEventListener("play",()=>{Fe=!1;ae();lt(!1)});w("play").addEventListener("click",()=>w("playback").pause())}w("play").onclick=async()=>{if(Fe=!1,');
+  // Only consecutive live playback ticks are paced on iOS; seeks, resets,
+  // and deterministic exports continue to use exact simulation times.
+  const liveTick='H&&!_n&&Je(b,Math.min(p,a),{preview:!0});';
+  if(studio.split(liveTick).length!==2)throw Error(game+': live preview tick changed');
+  studio=studio.replace(liveTick,'H&&!_n&&(!__vidirexaIOS||e-__vidirexaLastPaint>=32||e<__vidirexaLastPaint)&&(__vidirexaLastPaint=e,Je(b,Math.min(p,a),{preview:!0}));');
   fs.writeFileSync(studioFile,studio);
+  // Validate generated module syntax, not just this build script.
+  const syntax=require('node:child_process').spawnSync(process.execPath,['--check',studioFile],{encoding:'utf8'});
+  if(syntax.status!==0)throw Error(game+': generated studio syntax: '+(syntax.stderr||syntax.error||'unknown error'));
   const cssFile=path.join(target,'shared/studio.css');
   fs.appendFileSync(cssFile,'\n/* Clean local preview: the original game canvas remains unchanged. */\n.v-watermark,.v-watermark.v-on,.v-wm-tile{display:none!important;visibility:hidden!important;opacity:0!important;animation:none!important}\n');
   fs.appendFileSync(cssFile,'\n'+fs.readFileSync(path.join(root,'scripts/mobile-studio.css'),'utf8')+'\n');
