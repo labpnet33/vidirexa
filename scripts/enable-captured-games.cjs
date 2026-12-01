@@ -138,8 +138,8 @@ for(const [game,route] of gameRoute){
   const resultFps='targetFps:60,verified:!1,video:{width:i.width';
   for(const anchor of [streamFps,frameTick,resultFps])if(cap.split(anchor).length!==2)throw Error(game+': native FPS anchor changed');
   cap=cap.replace(streamFps,'s=i.canvas.captureStream(r.iosFps||60)');
-  cap=cap.replace(frameTick,'b=E,(!r.iosFps||g===0||E-w>=1/r.iosFps-.003||E>=e.duration)&&(g++,w=E,i.draw(E),r.onProgress?.(Math.min(1,E/e.duration)))');
-  cap=cap.replace(resultFps,'targetFps:r.iosFps||60,verified:!1,video:{width:i.width');
+  cap=cap.replace(frameTick,'b=E,(!r.iosFps||g===0||Math.floor((E+.002)*r.iosFps)>Math.floor((w+.002)*r.iosFps)||E>=e.duration)&&(g++,w=E,i.draw(E),r.onProgress?.(Math.min(1,E/e.duration)))');
+  cap=cap.replace(resultFps,'targetFps:r.iosFps||60,verified:!1,video:{actualFps:g/e.duration,width:i.width');
   // MediaRecorder WebM often has no Duration element, so video editors and
   // FFprobe cannot determine the clip's full length. Finalize the container
   // metadata without re-encoding or copying a multi-hundred-MB video into JS.
@@ -188,14 +188,21 @@ for(const [game,route] of gameRoute){
     '    const module=await import("./instagram-mp4.mjs");',
     '    const ios=module.appleMobile();',
     '    const nativeMp4=ios&&["video/mp4;codecs=avc1.4D4028,mp4a.40.2","video/mp4;codecs=avc1,mp4a.40.2","video/mp4"].find(type=>globalThis.MediaRecorder?.isTypeSupported(type));',
+    '    // Match Android native native 720p capture path on Apple mobile; prefer Safari H.264 MP4.',
+    '    if(ios){',
+    '      const mobileOptions={...options,width:720,height:1280,iosFps:30,preferredMime:nativeMp4||webmMime||undefined};',
+    '      if(typeof adapter.canvas.captureStream==="function"&&globalThis.MediaRecorder&&(nativeMp4||webmMime)){',
+    '        try{const raw=await recordCanvas(adapter,audio,mobileOptions);if(raw.video?.actualFps>=24){raw.duration=adapter.duration;raw.midiSync=sync;raw.instagramCompatible=false;raw.instagramWarning="iOS native "+raw.extension.toUpperCase()+" · 720p · "+raw.video.actualFps.toFixed(1)+" FPS. Instagram compatibility not independently verified.";return raw}console.warn("iOS native capture below 24 FPS; retrying exact-time export",raw.video?.actualFps)}',
+    '        catch(error){if(error?.name==="AbortError")throw error;console.warn("iOS native capture failed; retrying exact-time export",error)}',
+    '      }',
+    '      const result=await module.recordInstagramMp4(adapter,audio,{...options,width:720,height:1280});result.midiSync=sync;return result;',
+    '    }',
     '    const support=await module.instagramMp4Support(options);',
     '    if(support.supported){',
     '      try{const result=await module.recordInstagramMp4(adapter,audio,options);result.midiSync=sync;return result}',
     '      catch(error){if(error?.name==="AbortError")throw error;if(!webmMime&&!nativeMp4)throw error;console.warn("MP4 encoder failed; retrying native MediaRecorder",error)}',
     '    }',
-    '    const iosWidth=Number(options.width)===1080?1080:720;',
-    '    const raw=await recordCanvas(adapter,audio,ios?{...options,iosFps:30,width:iosWidth,height:iosWidth*16/9,preferredMime:nativeMp4||webmMime||undefined}:webmMime?{...options,preferredMime:webmMime}:options);',
-    '    if(ios){raw.duration=adapter.duration;raw.midiSync=sync;raw.instagramCompatible=false;raw.instagramWarning=raw.extension==="mp4"?"Local iPhone MP4 ready. Native recording has not been independently verified for Instagram.":"Local iPhone WebM ready. Convert on desktop for Instagram.";return raw}',
+    '    const raw=await recordCanvas(adapter,audio,webmMime?{...options,preferredMime:webmMime}:options);',
     '    raw.midiSync=sync;',
     '    if(android){raw.instagramCompatible=false;raw.instagramWarning="Android local recording saved; convert WebM to H.264/AAC MP4 for Instagram.";return raw}',
     '    try{',
@@ -299,6 +306,9 @@ for(const [game,route] of gameRoute){
   const liveTick='H&&!_n&&Je(b,Math.min(p,a),{preview:!0});';
   if(studio.split(liveTick).length!==2)throw Error(game+': live preview tick changed');
   studio=studio.replace(liveTick,'H&&!_n&&(!__vidirexaIOS||e-__vidirexaLastPaint>=32||e<__vidirexaLastPaint)&&(__vidirexaLastPaint=e,Je(b,Math.min(p,a),{preview:!0}));');
+  const adapterReady='b?.dispose(),b=p,F=Er(p)';
+  if(studio.split(adapterReady).length!==2)throw Error(game+': adapter mount changed');
+  studio=studio.replace(adapterReady,'b?.dispose(),b=p,__vidirexaIOS&&typeof p.setOutputSize==="function"&&p.canvas.width!==720&&await Promise.resolve().then(()=>p.setOutputSize(720,1280)).catch(error=>console.warn("iOS preview size unchanged",error)),F=Er(p)');
   fs.writeFileSync(studioFile,studio);
   // Validate generated module syntax, not just this build script.
   const syntax=require('node:child_process').spawnSync(process.execPath,['--check',studioFile],{encoding:'utf8'});

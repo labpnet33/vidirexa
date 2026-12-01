@@ -8,6 +8,7 @@ export function installAdaptivePreview(game){
   const cpu=navigator.hardwareConcurrency||8,ram=navigator.deviceMemory||8;
   return mobile.matches&&(cpu<=4||ram<=4||navigator.connection?.saveData===true);
  };
+ const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Mac/i.test(navigator.platform)&&navigator.maxTouchPoints>1);
  const patched=new WeakSet();
  let observed=null,disposed=false;
  const publicStats={game,mode:'full',targetFps:60,renderMs:0,skipped:0,frames:0};
@@ -27,7 +28,7 @@ export function installAdaptivePreview(game){
    // throttled. Only consecutive playback ticks may be coalesced.
    const sequential=Number.isFinite(explicitTime)&&Number.isFinite(lastTime)&&
       explicitTime>lastTime&&explicitTime-lastTime<=0.045;
-   const throttle=!recording&&!document.hidden&&sequential&&publicStats.targetFps<60&&
+   const throttle=!ios&&!recording&&!document.hidden&&sequential&&publicStats.targetFps<60&&
       now-lastWall<1000/publicStats.targetFps;
    if(throttle&&lastResult!==null){
     publicStats.skipped++;

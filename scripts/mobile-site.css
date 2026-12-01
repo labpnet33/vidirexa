@@ -97,3 +97,7 @@ html.vidirexa-android-studio .vidirexa-android-studio-toolbar a:focus-visible{
   outline:2px solid #b088ff;
   outline-offset:-3px;
 }
+
+/* iOS uses the same isolated scrolling studio as Android, with safe viewport fallback. */
+html.vidirexa-ios-studio iframe.vidirexa-studio-frame{height:calc(100vh - 44px)!important;height:calc(100dvh - 44px)!important}
+html.vidirexa-ios-studio .mobile-bottom-nav{display:none!important}

@@ -46,6 +46,11 @@ async function main(){
  assert.equal(platform.exportFps({userAgent:'Macintosh',platform:'MacIntel',maxTouchPoints:5}),30);
  assert.equal(platform.exportFps({userAgent:'Android',platform:'Linux',maxTouchPoints:5}),60);
  assert.equal(platform.exportFps({userAgent:'Windows',platform:'Win32',maxTouchPoints:0}),60);
+ const buildSource=fs.readFileSync('scripts/enable-captured-games.cjs','utf8');
+ assert(buildSource.includes('if(ios){')&&buildSource.includes('raw.video?.actualFps>=24'),'iOS native first and measured FPS guard missing');
+ assert(buildSource.includes('p.setOutputSize(720,1280)'),'iOS 720p preview missing');
+ const frameSource=fs.readFileSync('scripts/mobile-studio-frame.mjs','utf8');
+ assert(frameSource.includes('nativeMobile=android||ios'),'iOS mobile viewport parity missing');
  const report=JSON.parse(fs.readFileSync(path.join(root,'captured-game-audit.json'),'utf8'));
  const games=report.results.filter(x=>x.status==='bundled');
  assert(games.length>=60,'Existing game studios missing after build');
