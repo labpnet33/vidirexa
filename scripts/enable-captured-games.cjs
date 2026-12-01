@@ -132,7 +132,14 @@ for(const [game,route] of gameRoute){
   // quality rather than lowering its bitrate to meet an upload allowance.
   const localBitrate='const i=await outputSurface(e,r),o=videoBitrate(e.duration),a=[];';
   if(!cap.includes(localBitrate))throw Error(game+': unexpected local MediaRecorder bitrate code');
-  cap=cap.replace(localBitrate,'const i=await outputSurface(e,r),o=VIDEO_BITRATE,a=[];');
+  cap=cap.replace(localBitrate,'const i=await outputSurface(e,r),o=r.iosFps?Math.min(VIDEO_BITRATE,r.width===720?4000000:6000000):VIDEO_BITRATE,a=[];');
+  const streamFps='s=i.canvas.captureStream(60)';
+  const frameTick='b=E,g++,w=E,i.draw(E),r.onProgress?.(Math.min(1,E/e.duration))';
+  const resultFps='targetFps:60,verified:!1,video:{width:i.width';
+  for(const anchor of [streamFps,frameTick,resultFps])if(cap.split(anchor).length!==2)throw Error(game+': native FPS anchor changed');
+  cap=cap.replace(streamFps,'s=i.canvas.captureStream(r.iosFps||60)');
+  cap=cap.replace(frameTick,'b=E,(!r.iosFps||g===0||E-w>=1/r.iosFps-.003||E>=e.duration)&&(g++,w=E,i.draw(E),r.onProgress?.(Math.min(1,E/e.duration)))');
+  cap=cap.replace(resultFps,'targetFps:r.iosFps||60,verified:!1,video:{width:i.width');
   // MediaRecorder WebM often has no Duration element, so video editors and
   // FFprobe cannot determine the clip's full length. Finalize the container
   // metadata without re-encoding or copying a multi-hundred-MB video into JS.
@@ -179,12 +186,16 @@ for(const [game,route] of gameRoute){
     '      return raw;',
     '    }',
     '    const module=await import("./instagram-mp4.mjs");',
+    '    const ios=module.appleMobile();',
+    '    const nativeMp4=ios&&["video/mp4;codecs=avc1.4D4028,mp4a.40.2","video/mp4;codecs=avc1,mp4a.40.2","video/mp4"].find(type=>globalThis.MediaRecorder?.isTypeSupported(type));',
     '    const support=await module.instagramMp4Support(options);',
     '    if(support.supported){',
     '      try{const result=await module.recordInstagramMp4(adapter,audio,options);result.midiSync=sync;return result}',
-    '      catch(error){if(error?.name==="AbortError")throw error;if(!webmMime)throw error;console.warn("MP4 encoder failed; retrying native MediaRecorder",error)}',
+    '      catch(error){if(error?.name==="AbortError")throw error;if(!webmMime&&!nativeMp4)throw error;console.warn("MP4 encoder failed; retrying native MediaRecorder",error)}',
     '    }',
-    '    const raw=await recordCanvas(adapter,audio,webmMime?{...options,preferredMime:webmMime}:options);',
+    '    const iosWidth=Number(options.width)===1080?1080:720;',
+    '    const raw=await recordCanvas(adapter,audio,ios?{...options,iosFps:30,width:iosWidth,height:iosWidth*16/9,preferredMime:nativeMp4||webmMime||undefined}:webmMime?{...options,preferredMime:webmMime}:options);',
+    '    if(ios){raw.duration=adapter.duration;raw.midiSync=sync;raw.instagramCompatible=false;raw.instagramWarning=raw.extension==="mp4"?"Local iPhone MP4 ready. Native recording has not been independently verified for Instagram.":"Local iPhone WebM ready. Convert on desktop for Instagram.";return raw}',
     '    raw.midiSync=sync;',
     '    if(android){raw.instagramCompatible=false;raw.instagramWarning="Android local recording saved; convert WebM to H.264/AAC MP4 for Instagram.";return raw}',
     '    try{',
@@ -278,7 +289,20 @@ for(const [game,route] of gameRoute){
   const localDisplay='L(`Local video ready · ${R.mime}. Frame rate has not been independently verified.`)';
   if(!studio.includes(localDisplay))throw Error(game+': local recording status changed');
   studio=studio.replace(localDisplay,'L(R.instagramCompatible?`Instagram-ready MP4 · H.264 video, AAC audio · ${R.verifiedDuration?.toFixed(1)??R.duration.toFixed(1)} seconds.${R.midiSync?.status==="verified"?` MIDI audio checked (${R.midiSync.audibleOnsets}/${R.midiSync.notesChecked} note onsets).`:R.midiSync?.status==="check-audio"?" Check MIDI track volume and timing.":""} Upload this .mp4 file to Instagram.`:R.instagramWarning||`Local video ready · ${R.mime}. Instagram may not support this format.`)');
+  // When playing a saved recording on iOS, stop the live canvas and its
+  // sound; playing both at once competes for Safari's rendering resources.
+  const playbackAnchor=',w("play").onclick=async()=>{if(Fe=!1,';
+  if(studio.split(playbackAnchor).length!==2)throw Error(game+': playback control changed');
+  studio=studio.replace(playbackAnchor,';const __vidirexaIOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Mac/i.test(navigator.platform)&&navigator.maxTouchPoints>1);let __vidirexaLastPaint=-Infinity;if(__vidirexaIOS){w("playback").preload="metadata";w("playback").addEventListener("play",()=>{Fe=!1;ae();lt(!1)});w("play").addEventListener("click",()=>w("playback").pause())}w("play").onclick=async()=>{if(Fe=!1,');
+  // Only consecutive live playback ticks are paced on iOS; seeks, resets,
+  // and deterministic exports continue to use exact simulation times.
+  const liveTick='H&&!_n&&Je(b,Math.min(p,a),{preview:!0});';
+  if(studio.split(liveTick).length!==2)throw Error(game+': live preview tick changed');
+  studio=studio.replace(liveTick,'H&&!_n&&(!__vidirexaIOS||e-__vidirexaLastPaint>=32||e<__vidirexaLastPaint)&&(__vidirexaLastPaint=e,Je(b,Math.min(p,a),{preview:!0}));');
   fs.writeFileSync(studioFile,studio);
+  // Validate generated module syntax, not just this build script.
+  const syntax=require('node:child_process').spawnSync(process.execPath,['--check',studioFile],{encoding:'utf8'});
+  if(syntax.status!==0)throw Error(game+': generated studio syntax: '+(syntax.stderr||syntax.error||'unknown error'));
   const cssFile=path.join(target,'shared/studio.css');
   fs.appendFileSync(cssFile,'\n/* Clean local preview: the original game canvas remains unchanged. */\n.v-watermark,.v-watermark.v-on,.v-wm-tile{display:none!important;visibility:hidden!important;opacity:0!important;animation:none!important}\n');
   fs.appendFileSync(cssFile,'\n'+fs.readFileSync(path.join(root,'scripts/mobile-studio.css'),'utf8')+'\n');
