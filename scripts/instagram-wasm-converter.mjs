@@ -18,6 +18,7 @@ export async function convertWebmToInstagramMp4(recorded,options={}){
  const duration=Number(options.duration);
  if(!(duration>=3&&duration<=180))throw Error('Invalid clip duration for Instagram MP4');
  if(!globalThis.Worker||!globalThis.WebAssembly)throw Error('This browser cannot run the local MP4 converter');
+ options.onQuality?.({stage:'converting',engine:'FFmpeg.wasm',width:recorded.video?.width,height:recorded.video?.height,fps:30,rateMode:'CRF 22 (variable bitrate)',format:'MP4 · H.264/AAC'});
  const signal=options.signal,urls=[],pending=new Map(),logs=[];
  let worker=null,sequence=0;
  const rejectAll=err=>{for(const [id,v] of pending){v.reject(err);pending.delete(id)}};
@@ -55,7 +56,7 @@ export async function convertWebmToInstagramMp4(recorded,options={}){
   return {
    blob:new Blob([bytes],{type:'video/mp4'}),mime:'video/mp4',extension:'mp4',container:'mp4',
    duration,instagramCompatible:true,verified:true,verifiedDuration:timeline.duration,
-   video:{...recorded.video,codec:'h264',encoder:'FFmpeg.wasm H264/AAC',targetFps:30},
+   video:{...recorded.video,bitrate:undefined,rateMode:'CRF 22 (variable bitrate)',actualFps:undefined,codec:'h264',encoder:'FFmpeg.wasm H264/AAC',targetFps:30},
    audioCodec:'aac',targetFps:30
   };
  }finally{

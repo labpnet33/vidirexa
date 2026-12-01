@@ -55,6 +55,16 @@ async function main(){
  assert(buildSource.indexOf('await module.recordAdaptiveMp4')<buildSource.indexOf('const raw=await recordCanvas'),'WebCodecs must run before native capture');
  assert(!mp4Source.includes('await vid.flush()')&&!mp4Source.includes('await aud.flush()'),'Repeated flush during encoding must stay disabled');
  assert(buildSource.includes('p.setOutputSize(720,1280)'),'iOS 720p preview missing');
+ // Quality display must report the actual chosen tier and distinguish variable-rate fallback.
+ const qualityTextSource="function __vidirexaQualityText(info){if(!info)return \"\";const stage=({checking:info.retry?\"Checking lower quality\":\"Checking encoder\",preparing:\"Preparing rendering\",audio:\"Encoding audio\",rendering:\"Rendering video\",finalizing:\"Finalizing video\",fallback:\"Switching to compatibility recording\",converting:\"Converting video\",complete:\"Rendered video\",stopped:\"Rendering stopped\"})[info.stage]||\"Rendering\";const parts=[stage];if(info.engine)parts.push(info.engine);if(info.width&&info.height)parts.push(info.width+\" × \"+info.height+\" (\"+info.width+\"p)\");if(info.fps)parts.push(info.fps+\" FPS\"+(info.variable?\" target\":\"\"));if(Number.isFinite(info.actualFps))parts.push(info.actualFps.toFixed(1)+\" drawn FPS\");if(info.bitrate>0)parts.push((info.bitrate/1e6).toFixed(1)+\" Mbps target\");else if(info.rateMode)parts.push(info.rateMode);if(info.format)parts.push(info.format);if(info.upscaled)parts.push(\"Upscaled canvas\");return parts.join(\" · \")}";
+ const qualityText=new Function(qualityTextSource+';return __vidirexaQualityText;')();
+ assert.match(qualityText({stage:'rendering',engine:'WebCodecs',width:1080,height:1920,fps:60,bitrate:12000000}),/1080 × 1920 \(1080p\).*60 FPS.*12\.0 Mbps target/);
+ assert.match(qualityText({stage:'checking',retry:true,width:720,height:1280,fps:30}),/Checking lower quality.*720p.*30 FPS/);
+ assert.match(qualityText({stage:'complete',engine:'MediaRecorder',fps:30,variable:true,actualFps:27.4}),/30 FPS target.*27\.4 drawn FPS/);
+ assert.match(qualityText({stage:'converting',rateMode:'CRF 22 (variable bitrate)'}),/variable bitrate/);
+ assert.equal(qualityText(null),'');
+ assert(buildSource.includes('onQuality:__vidirexaQualityCallback')&&buildSource.includes('onQuality:__vidirexaUpdateQuality'),'Quality callback missing');
+ assert(mp4Source.includes("stage:'audio'")&&mp4Source.includes("stage:'rendering'")&&mp4Source.includes("stage:'finalizing'"),'Quality lifecycle incomplete');
  const frameSource=fs.readFileSync('scripts/mobile-studio-frame.mjs','utf8');
  assert(frameSource.includes('nativeMobile=android||ios'),'iOS mobile viewport parity missing');
  const report=JSON.parse(fs.readFileSync(path.join(root,'captured-game-audit.json'),'utf8'));

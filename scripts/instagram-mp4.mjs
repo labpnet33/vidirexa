@@ -133,6 +133,8 @@ export async function recordInstagramMp4(adapter,sound,opts={}){
  }
  const {video,audio}=capability;
  const FPS=video.framerate,mobile=mobileDevice();
+ const quality={engine:'WebCodecs',width:video.width,height:video.height,fps:FPS,bitrate:video.bitrate,format:'MP4 · H.264/AAC'};
+ opts.onQuality?.({...quality,stage:'preparing'});
  const surface=await outputSurface(adapter,{
   ...opts,width:video.width,height:video.height
  });
@@ -166,6 +168,7 @@ export async function recordInstagramMp4(adapter,sound,opts={}){
   });
   vid.configure(video);
   aud.configure(audio);
+  opts.onQuality?.({...quality,stage:'audio',upscaled:surface.upscaled});
   const frameCount=Math.round(adapter.duration*FPS);
   const samples=Math.round(adapter.duration*AUDIO_RATE);
   // Many original game adapters render mono audio, sometimes at 44.1 kHz.
@@ -198,6 +201,7 @@ export async function recordInstagramMp4(adapter,sound,opts={}){
   }
   await finishEncoder(aud,opts.signal);
   if(encoderError)throw encoderError;
+  opts.onQuality?.({...quality,stage:'rendering',upscaled:surface.upscaled});
   for(let frame=0;frame<frameCount;frame++){
    aborted(opts.signal);
    if(encoderError)throw encoderError;
@@ -216,6 +220,7 @@ export async function recordInstagramMp4(adapter,sound,opts={}){
     await sleep();
    }
   }
+  opts.onQuality?.({...quality,stage:'finalizing',upscaled:surface.upscaled});
   await finishEncoder(vid,opts.signal);
   if(encoderError)throw encoderError;
   if(videoChunks!==frameCount||frameTimestamps.size!==frameCount||audioChunks<1){
@@ -248,6 +253,7 @@ export async function recordAdaptiveMp4(adapter,sound,opts={}){
  const errors=[];
  for(const qualityTier of qualityLadder(opts)){
   aborted(opts.signal);
+  opts.onQuality?.({...qualityTier,stage:'checking',engine:'WebCodecs',format:'MP4 · H.264/AAC',retry:errors.length>0});
   const capability=await instagramMp4Support({...opts,qualityTier});
   if(!capability.supported){errors.push(capability.reason);continue}
   try{return await recordInstagramMp4(adapter,sound,{...opts,capability})}
