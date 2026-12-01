@@ -3,7 +3,8 @@
 // If that fails (or floats outside the visible mobile viewport), pin the
 // existing .v-phone element without cloning canvases or starting a renderer.
 const android=/Android/i.test(navigator.userAgent)&&matchMedia('(pointer: coarse)').matches;
-if(android){
+const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Mac/i.test(navigator.platform)&&navigator.maxTouchPoints>1);
+if(android||ios){
  let scheduled=false,observed=false;
  const viewport=()=>{
   const width=document.documentElement.clientWidth||innerWidth;

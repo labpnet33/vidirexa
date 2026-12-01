@@ -5,10 +5,14 @@ const frames=[...document.querySelectorAll('iframe[data-vidirexa-studio-frame]')
 const mobile=window.matchMedia('(max-width: 800px)');
 const FRAME_MESSAGE='vidirexa:studio-height';
 const android=/Android/i.test(navigator.userAgent)&&window.matchMedia('(pointer: coarse)').matches;
+const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Mac/i.test(navigator.platform)&&navigator.maxTouchPoints>1);
+const nativeMobile=android||ios;
 
 function activateAndroidStudio(){
- if(!android||!frames.length)return;
- document.documentElement.classList.add('vidirexa-android','vidirexa-android-studio');
+ if(!nativeMobile||!frames.length)return;
+ document.documentElement.classList.add('vidirexa-android-studio');
+ if(android)document.documentElement.classList.add('vidirexa-android');
+ if(ios)document.documentElement.classList.add('vidirexa-ios-studio');
  document.querySelectorAll('nav.mobile-bottom-nav').forEach(nav=>nav.remove());
  if(!document.querySelector('.vidirexa-android-studio-toolbar')){
   const toolbar=document.createElement('div');
@@ -31,7 +35,7 @@ function activateAndroidStudio(){
  window.scrollTo(0,0);
 }
 function applyHeight(frame,height){
- if(android||!mobile.matches)return;
+ if(nativeMobile||!mobile.matches)return;
  if(!Number.isFinite(height)||height<400||height>7500)return;
  const next=Math.ceil(height+12);
  if(Math.abs(frame.getBoundingClientRect().height-next)>8)frame.style.height=next+'px';
@@ -42,7 +46,7 @@ window.addEventListener('message',event=>{
  if(frame)applyHeight(frame,Number(event.data.height));
 });
 function requestHeights(){
- if(android)return;
+ if(nativeMobile)return;
  for(const frame of frames){
   try{frame.contentWindow?.postMessage({type:'vidirexa:studio-height-request'},window.location.origin)}catch{}
  }
@@ -52,7 +56,7 @@ for(const frame of frames)frame.addEventListener('load',()=>{
  requestHeights();
 });
 mobile.addEventListener?.('change',()=>{
- if(android){activateAndroidStudio();return}
+ if(nativeMobile){activateAndroidStudio();return}
  if(!mobile.matches){for(const frame of frames)frame.style.height='1650px'}
  else requestHeights();
 });
